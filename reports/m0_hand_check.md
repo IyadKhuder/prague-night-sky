@@ -2,13 +2,13 @@
 
 - Observing site: Ondřejov Observatory
 - Site coordinates: 49.90914° N, 14.78134° E
-- Forecast snapshot: `data/raw/ondrejov_20261205T232751Z.json`
-- Retrieved: 2026-12-05 23:27:51 UTC
+- Forecast snapshot: `data/raw/ondrejov_20261206T122903Z.json`
+- Retrieved: 2026-12-06 12:29:03.928443 UTC
 - Requested model: CHMI Aladin Seamless
 - Candidate: 2026-12-06, 20:00–22:00 Europe/Prague
 - M31 altitude: 81.0° at 20:00, declining to 64.8° at 22:00; all samples passed the 30° minimum.
 - Sun altitude: −37.5° at 20:00, declining to −54.9° at 22:00; all samples passed the −18° maximum.
-- Hourly total cloud cover: 97% at 20:00 and 97% at 21:00.
+- Hourly total cloud cover: 87% at 20:00 and 94% at 21:00.
 - Thresholds: cloud cover ≤30%; M31 altitude ≥30°; Sun altitude ≤−18°.
 - Result: No qualifying two-hour window. The altitude and darkness checks passed, but both cloud-cover hours failed.
 

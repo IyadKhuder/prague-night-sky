@@ -10,7 +10,7 @@ from astropy.utils import iers
 
 iers.conf.auto_download = False
 
-forecast_file = Path("data/raw/ondrejov_20261205T232751Z.json")
+forecast_file = Path("data/raw/ondrejov_20261206T122903Z.json")
 record = json.loads(forecast_file.read_text(encoding="utf-8"))
 hourly = record["response"]["hourly"]
 
