@@ -30,3 +30,20 @@ cd prague-night-sky
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt
+```
+
+To request a fresh forecast:
+
+```bash
+python scripts/fetch_chmi_forecast.py
+```
+
+To reproduce the saved M0 hand-check:
+
+```bash
+python scripts/read_chmi_forecast.py
+```
+
+## Scope
+
+This repository currently demonstrates one local forecast and one hand-checked candidate window. Comparing multiple sites and collecting forecasts with AWS are planned for M1; they are not implemented yet.
