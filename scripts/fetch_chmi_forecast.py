@@ -24,87 +24,223 @@ The request goes to Open-Meteo’s /v1/forecast endpoint. The API returns JSON w
 
 """
 
+'''
+Update M1:
+Collect one CHMI Aladin forecast for each configured site.
+It reads the catalogue, saves one full forecast snapshot per site under a shared collection ID, and writes the complete manifest last. It does not retry failed requests yet; we’ll handle retry behavior in a later checkpoint.
+'''
+
+"""Collect one CHMI Aladin forecast for each configured site."""
+
+import argparse
 import json
-from datetime import datetime, timezone, timedelta
+import re
+from datetime import datetime, timezone
 from pathlib import Path
-from zoneinfo import ZoneInfo
 
 import requests
 
 
-def main():
-    site = {
-        "name": "Ondřejov Observatory",
-        "latitude": 49.90914,
-        "longitude": 14.78134,
-        "coordinate_source": (
-            "https://www.asu.cas.cz/alma/directions-to-ondrejov"
-        ),
-    }
+MODEL = "chmi_aladin_seamless"
+ENDPOINT = "https://api.open-meteo.com/v1/forecast"
 
+
+def utc_now():
+    """Return the current time as a timezone-aware UTC datetime."""
+    return datetime.now(timezone.utc)
+
+
+def write_json(path, record):
+    """Write JSON through a temporary file to avoid leaving a partial file."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+
+    temporary_path = path.with_suffix(path.suffix + ".tmp")
+    temporary_path.write_text(
+        json.dumps(record, indent=2, ensure_ascii=False) + "\n",
+        encoding="utf-8",
+    )
+    temporary_path.replace(path)
+
+
+def load_sites(sites_path):
+    """Load and check the site records before making API requests."""
+    document = json.loads(sites_path.read_text(encoding="utf-8"))
+    sites = document["sites"]
+
+    if not sites:
+        raise ValueError("The site catalogue contains no sites.")
+
+    # Site IDs become filenames, so each one must identify a single site.
+    site_ids = [site["site_id"] for site in sites]
+    if len(site_ids) != len(set(site_ids)):
+        raise ValueError("The site catalogue contains duplicate site IDs.")
+
+    # Catch invalid coordinates before sending any requests.
+    for site in sites:
+        latitude = site["latitude"]
+        longitude = site["longitude"]
+
+        if not -90 <= latitude <= 90:
+            raise ValueError(f"Invalid latitude for {site['site_id']}.")
+        if not -180 <= longitude <= 180:
+            raise ValueError(f"Invalid longitude for {site['site_id']}.")
+
+    return sites
+
+
+def fetch_site(site):
+    """Request and validate one site's forecast; return its snapshot details."""
     params = {
         "latitude": site["latitude"],
         "longitude": site["longitude"],
         "hourly": "cloud_cover",
-        "models": "chmi_aladin_seamless",
+        "models": MODEL,
         "timezone": "UTC",
         "forecast_days": 3,
     }
 
-    response = requests.get(
-        "https://api.open-meteo.com/v1/forecast",
-        params=params,
-        timeout=30,
-    )
+    # This checkpoint sends one request per site. Retry logic will be added
+    # separately so its behavior can be exercised and reviewed.
+    response = requests.get(ENDPOINT, params=params, timeout=30)
     response.raise_for_status()
     forecast = response.json()
 
-    retrieved = datetime.now(timezone.utc)
-    record = {
-        "retrieved_at_utc": retrieved.isoformat(),
+    # A successful HTTP status alone does not guarantee usable forecast data.
+    hourly = forecast.get("hourly", {})
+    times = hourly.get("time")
+    cloud_cover = hourly.get("cloud_cover")
+
+    if not isinstance(times, list) or not isinstance(cloud_cover, list):
+        raise ValueError(
+            "The response is missing hourly time or cloud-cover data."
+        )
+    if not times or len(times) != len(cloud_cover):
+        raise ValueError(
+            "The hourly time and cloud-cover arrays do not match."
+        )
+
+    retrieved_at = utc_now()
+
+    # Preserve the complete API response so later analysis can be reproduced.
+    snapshot = {
+        "collection_id": None,  # Filled in by main() for this collection.
+        "retrieved_at_utc": retrieved_at.isoformat(),
         "site": site,
-        "model_requested": params["models"],
+        "model_requested": MODEL,
         "request_url": response.url,
         "response": forecast,
     }
 
+    # Keep a compact summary in the manifest, alongside the snapshot path.
+    manifest_entry = {
+        "site_id": site["site_id"],
+        "name": site["name"],
+        "requested_latitude": site["latitude"],
+        "requested_longitude": site["longitude"],
+        "returned_latitude": forecast.get("latitude"),
+        "returned_longitude": forecast.get("longitude"),
+        "retrieved_at_utc": retrieved_at.isoformat(),
+        "forecast_start_utc": times[0],
+        "forecast_end_utc": times[-1],
+        "hourly_value_count": len(times),
+    }
+
+    return snapshot, manifest_entry
+
+
+def main():
+    parser = argparse.ArgumentParser(
+        description="Fetch one CHMI Aladin forecast for each configured site."
+    )
+    parser.add_argument(
+        "--collection-id",
+        help="Reuse an ID when manually retrying an incomplete collection.",
+    )
+    args = parser.parse_args()
+
     project_root = Path(__file__).resolve().parents[1]
-    output_dir = project_root / "data" / "raw"
-    output_dir.mkdir(parents=True, exist_ok=True)
-    output = output_dir / f"ondrejov_{retrieved:%Y%m%dT%H%M%SZ}.json"
-    output.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
+    sites_path = project_root / "data" / "reference" / "sites.json"
 
-    prague = ZoneInfo("Europe/Prague")
-    now_local = datetime.now(prague)
-    observing_date = now_local.date()
-    if now_local.hour >= 20:
-        observing_date += timedelta(days=1)
-
-    print(f"Saved forecast: {output}")
-    print(f"Retrieved UTC: {retrieved.isoformat()}")
-    print(
-        f"Site: {site['name']} "
-        f"({site['latitude']}, {site['longitude']})"
+    # A caller can supply a stable ID for a rerun. Otherwise, use the UTC
+    # collection start time as the ID.
+    collection_id = args.collection_id or utc_now().strftime(
+        "%Y%m%dT%H%M%SZ"
     )
-    print(f"Requested model: {params['models']}")
-    print(
-        f"Candidate window: {observing_date} "
-        "20:00–22:00 Europe/Prague"
-    )
-    print("Local time | Cloud cover (%)")
 
-    times = forecast["hourly"]["time"]
-    clouds = forecast["hourly"]["cloud_cover"]
-    for time_text, cloud in zip(times, clouds):
-        valid_utc = datetime.fromisoformat(time_text).replace(
-            tzinfo=timezone.utc
+    # Restrict the ID to safe filename characters because it becomes a folder
+    # and manifest filename.
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", collection_id):
+        parser.error(
+            "collection ID may contain only letters, digits, dot, _ and -"
         )
-        valid_local = valid_utc.astimezone(prague)
-        if (
-            valid_local.date() == observing_date
-            and valid_local.hour in (20, 21)
-        ):
-            print(f"{valid_local:%Y-%m-%d %H:%M} | {cloud}")
+
+    raw_dir = project_root / "data" / "raw" / collection_id
+    manifest_path = (
+        project_root / "data" / "manifests" / f"{collection_id}.json"
+    )
+
+    # A complete collection is already usable, so an accidental rerun with
+    # the same ID does not fetch again or replace its snapshots.
+    if manifest_path.exists():
+        existing_manifest = json.loads(
+            manifest_path.read_text(encoding="utf-8")
+        )
+        if existing_manifest.get("status") == "complete":
+            print(f"Collection is already complete: {manifest_path}")
+            return
+
+    sites = load_sites(sites_path)
+    started_at = utc_now()
+
+    # Print the ID before any requests so it is available if a request fails.
+    print(f"Collection ID: {collection_id}")
+    print(f"Sites to collect: {len(sites)}")
+
+    manifest_sites = []
+
+    for site in sites:
+        site_id = site["site_id"]
+        print(f"Fetching {site_id}...")
+
+        try:
+            snapshot, manifest_entry = fetch_site(site)
+        except (requests.RequestException, ValueError, KeyError) as exc:
+            # Successful snapshots from earlier sites may remain, but without
+            # a complete manifest they are not a complete collection.
+            raise SystemExit(
+                f"Collection incomplete at {site_id}: {exc}\n"
+                "No complete manifest was written. "
+                f"Retry with --collection-id {collection_id}."
+            ) from exc
+
+        snapshot["collection_id"] = collection_id
+        snapshot_path = raw_dir / f"{site_id}.json"
+        write_json(snapshot_path, snapshot)
+
+        # The manifest points to the exact snapshot belonging to this site.
+        manifest_entry["snapshot_key"] = snapshot_path.relative_to(
+            project_root
+        ).as_posix()
+        manifest_sites.append(manifest_entry)
+
+        print(f"Saved snapshot: {manifest_entry['snapshot_key']}")
+
+    # This manifest is the completion marker. It is written only after every
+    # site's snapshot has been fetched and saved successfully.
+    manifest = {
+        "collection_id": collection_id,
+        "status": "complete",
+        "started_at_utc": started_at.isoformat(),
+        "completed_at_utc": utc_now().isoformat(),
+        "model_requested": MODEL,
+        "site_count_expected": len(sites),
+        "site_count_collected": len(manifest_sites),
+        "sites": manifest_sites,
+    }
+    write_json(manifest_path, manifest)
+
+    print(f"Collection complete: {len(manifest_sites)}/{len(sites)} sites")
+    print(f"Complete manifest: {manifest_path}")
 
 
 if __name__ == "__main__":
