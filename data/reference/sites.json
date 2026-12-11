@@ -1,0 +1,33 @@
+{
+  "coordinate_reference_system": "WGS84",
+  "coordinate_units": "decimal_degrees",
+  "sites": [
+    {
+      "site_id": "ondrejov",
+      "name": "Ondřejov Observatory",
+      "latitude": 49.90914,
+      "longitude": 14.78134,
+      "coordinate_source": "https://www.asu.cas.cz/alma/directions-to-ondrejov",
+      "site_source": "https://www.asu.cas.cz/alma/directions-to-ondrejov"
+    },
+    {
+      "site_id": "stromovka",
+      "name": "Stromovka Park, Šlechtova parter",
+      "latitude": 50.104689,
+      "longitude": 14.417615,
+      "coordinate_source": "https://praha.eu/documents/d/portalzp/infomaterial_parkyazahrady1kat_c2_Stromovka_PDF_2020_3202002",
+      "site_source": "https://prague.eu/en/objevujte/royal-game-reserve-stromovka/",
+      "access_note": "The park is publicly accessible year-round. Nighttime telescope setup has not been confirmed."
+    },
+    {
+      "site_id": "divci_hrady",
+      "name": "Dívčí hrady viewpoint",
+      "latitude": 50.050363,
+      "longitude": 14.405138,
+      "coordinate_source": "https://amazingworldsites.com/cs/place/vyhlidka-divci-hrady/",
+      "site_source": "https://www.praha-priroda.cz/ovocne-sady-a-aleje/sady-a-aleje-dle-katastru/radlice/divci-hrady/",
+      "coordinate_check_source": "https://commons.wikimedia.org/wiki/File:Praha,_D%C3%ADv%C4%8D%C3%AD_hrady,_louka_na_vrcholu.jpg",
+      "access_note": "The city describes the landscape park and its paths. Nighttime access and telescope setup have not been confirmed."
+    }
+  ]
+}
